@@ -9,6 +9,10 @@ const SEICENTOS_TIMEOUT = 3;
 const SPREYS_TIMEOUT = 2;
 const ANIM_FPS = 5;               // SpriteFrames speed = 5
 const STICK_TRESHOLD = 0.1;
+// kamizelka kuloodporna (nowosc wzgledem oryginalu)
+const VEST_DURATION = 10;          // sekundy odpornosci na dezodorant i gaz
+const VEST_SPAWN_MIN = 12, VEST_SPAWN_MAX = 20; // co ile sekund pojawia sie kamizelka
+const VEST_PICKUP_RADIUS = 34;
 
 const canvas = document.getElementById("game");
 const ctx = canvas.getContext("2d");
@@ -123,15 +127,18 @@ let state = "play";
 let paused = false;
 let restartRequested = false;
 let gameSpeed, seicentosTimer, spreyTimer, timer, animTime, finalTime;
-let hornet, seicentos, sprays, gases;
+let hornet, seicentos, sprays, gases, vests, vestTimer, armorTime;
 let prevPadCircle = false;
 
 function newGame() {
   gameSpeed = 1; seicentosTimer = 0; spreyTimer = 0; timer = 0; animTime = 0;
   hornet = { x: 308, y: 280, scale: 0.3, velocity: 100 };
-  seicentos = []; sprays = []; gases = [];
+  seicentos = []; sprays = []; gases = []; vests = [];
+  vestTimer = randomVestDelay(); armorTime = 0;
   state = "play"; paused = false; restartRequested = false;
 }
+
+function randomVestDelay() { return VEST_SPAWN_MIN + Math.random() * (VEST_SPAWN_MAX - VEST_SPAWN_MIN); }
 
 function togglePause() { if (state === "play") paused = !paused; }
 
@@ -166,6 +173,14 @@ function update(dt) {
       velocity: gameSpeed * 350, timer: 1 / gameSpeed, canShoot: true,
     });
   } else spreyTimer -= gameSpeed * dt;
+
+  // kamizelka: pojawia sie co jakis czas (czas rzeczywisty, nie przyspiesza z gra)
+  vestTimer -= dt;
+  if (vestTimer <= 0) {
+    vestTimer = randomVestDelay();
+    vests.push({ x: 1080, y: 70 + Math.random() * 380, velocity: gameSpeed * 250, phase: Math.random() * 6 });
+  }
+  if (armorTime > 0) armorTime = Math.max(0, armorTime - dt);
 
   // hornet.gd
   let dx = 0, dy = 0, speed = hornet.velocity * dt;
@@ -205,13 +220,19 @@ function update(dt) {
   seicentos = seicentos.filter(s => s.x > -200);
   sprays = sprays.filter(s => s.x > -100);
   gases = gases.filter(g => g.x > -100);
+  for (const v of vests) v.x -= v.velocity * dt;
+  vests = vests.filter(v => {
+    if (Math.hypot(v.x - hornet.x, v.y - hornet.y) < r + VEST_PICKUP_RADIUS) { armorTime = VEST_DURATION; return false; }
+    return v.x > -100;
+  });
 
   // kolizje: dotkniecie czegokolwiek poza scianami = koniec gry
   const hit = poly => circleHitsPoly(hornet.x, hornet.y, r, poly);
+  const armored = armorTime > 0;
   const dead =
     seicentos.some(s => SEICENTO_SHAPES.some(sh => hit(transform(sh, s.x, s.y, s.scale, 0)))) ||
-    sprays.some(s => hit(transform(SPRAY_SHAPE, s.x, s.y, s.scale, s.rot))) ||
-    gases.some(g => hit(transform(GAS_SHAPE, g.x, g.y, g.scale, 0)));
+    !armored && sprays.some(s => hit(transform(SPRAY_SHAPE, s.x, s.y, s.scale, s.rot))) ||
+    !armored && gases.some(g => hit(transform(GAS_SHAPE, g.x, g.y, g.scale, 0)));
   if (dead) {
     state = "over";
     finalTime = Math.ceil(timer);
@@ -244,6 +265,36 @@ function gameOverImage() {
   return blackGameOver;
 }
 
+// kamizelka rysowana w kodzie, w stylu grafik z gry (gruby czarny kontur)
+let vestCanvas = null;
+function vestImage() {
+  if (vestCanvas) return vestCanvas;
+  const c = document.createElement("canvas");
+  c.width = 220; c.height = 240;
+  const g = c.getContext("2d");
+  g.lineJoin = "round"; g.lineCap = "round";
+  const body = new Path2D(
+    "M70 14 L95 14 Q110 52 125 14 L150 14 L162 70 Q186 78 196 96 L196 214 Q196 228 182 228 " +
+    "L38 228 Q24 228 24 214 L24 96 Q34 78 58 70 Z");
+  g.fillStyle = "#3f4a2c"; g.fill(body);
+  // kieszenie i pasy
+  g.fillStyle = "#56633b";
+  for (const [x, y] of [[42, 140], [124, 140]]) g.fillRect(x, y, 54, 56);
+  g.fillStyle = "#2c3420";
+  g.fillRect(24, 206, 172, 12);
+  g.strokeStyle = "#000"; g.lineWidth = 6;
+  for (const [x, y] of [[42, 140], [124, 140]]) g.strokeRect(x, y, 54, 56);
+  g.beginPath(); g.moveTo(110, 60); g.lineTo(110, 228); g.stroke();
+  // naszywka
+  g.fillStyle = "#e8e8e8"; g.fillRect(58, 96, 104, 30);
+  g.strokeRect(58, 96, 104, 30);
+  g.fillStyle = "#000"; g.font = "bold 22px Verdana, sans-serif";
+  g.textAlign = "center"; g.textBaseline = "middle";
+  g.fillText("ARMOR", 110, 112);
+  g.lineWidth = 9; g.stroke(body);
+  return (vestCanvas = c);
+}
+
 function label(text, x, y, size = 24, align = "left") {
   ctx.font = `${size}px Verdana, Geneva, sans-serif`;
   ctx.textAlign = align;
@@ -272,9 +323,26 @@ function draw() {
   for (const s of seicentos) drawSprite(frame ? img.seicento_duze : img.seicento_male, s.x, s.y, s.scale);
   for (const s of sprays) drawSprite(img.dezodorant, s.x, s.y, s.scale, s.scale, s.rot);
   for (const g of gases) drawSprite(img.psikpsik, g.x, g.y, g.scale);
+  for (const v of vests) {
+    const bob = Math.sin(animTime * 4 + v.phase) * 6;
+    ctx.save();
+    ctx.shadowColor = "rgba(255,230,80,.9)"; ctx.shadowBlur = 18 + Math.sin(animTime * 8) * 8;
+    drawSprite(vestImage(), v.x, v.y + bob, 0.32);
+    ctx.restore();
+  }
   drawSprite(frame ? img.szerszen3 : img.szerszen4, hornet.x, hornet.y, hornet.scale);
+  // w ostatnich 2 s kamizelka miga, zeby bylo widac, ze zaraz zniknie
+  if (armorTime > 0 && (armorTime > 2 || Math.floor(armorTime * 8) % 2 === 0)) {
+    drawSprite(vestImage(), hornet.x + 2, hornet.y + 6, 0.24);
+  }
 
   label("Your time: " + Math.ceil(timer), 16, 12);
+  if (armorTime > 0) {
+    ctx.fillStyle = "rgba(255,255,255,.7)"; ctx.fillRect(16, 46, 204, 22);
+    ctx.fillStyle = "#56633b"; ctx.fillRect(18, 48, 200 * armorTime / VEST_DURATION, 18);
+    ctx.strokeStyle = "#000"; ctx.lineWidth = 2; ctx.strokeRect(16, 46, 204, 22);
+    label("Kamizelka: " + Math.ceil(armorTime) + " s", 228, 46, 18);
+  }
 
   if (touch.id !== null) {
     ctx.strokeStyle = "rgba(0,0,0,.35)"; ctx.lineWidth = 3;
