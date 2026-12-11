@@ -265,34 +265,51 @@ function gameOverImage() {
   return blackGameOver;
 }
 
-// kamizelka rysowana w kodzie, w stylu grafik z gry (gruby czarny kontur)
+// kamizelka rysowana w kodzie, w stylu grafik z gry (gruby czarny kontur).
+// Wspolrzedne sa w ukladzie sprite'a szerszenia (385x400), wiec kamizelka
+// rysowana z ta sama transformacja co szerszen lezy dokladnie na jego torsie.
+const VEST_PATH =
+  "M116 160 Q128 153 146 166 Q160 186 178 192 Q196 186 204 174 Q216 172 224 180 " + // ramiona i dekolt w serek
+  "Q228 194 214 206 Q206 220 208 236 " +                                            // prawa pacha i bok
+  "Q170 246 130 242 " +                                                              // dol nad odwlokiem
+  "Q132 218 140 200 Q126 186 116 172 Z";                                             // lewy bok i pacha
+const VEST_BOX = { x: 108, y: 146, w: 126, h: 106 }; // obszar kamizelki w sprite (do ikonki)
 let vestCanvas = null;
 function vestImage() {
   if (vestCanvas) return vestCanvas;
   const c = document.createElement("canvas");
-  c.width = 220; c.height = 240;
+  c.width = 385; c.height = 400;
   const g = c.getContext("2d");
   g.lineJoin = "round"; g.lineCap = "round";
-  const body = new Path2D(
-    "M70 14 L95 14 Q110 52 125 14 L150 14 L162 70 Q186 78 196 96 L196 214 Q196 228 182 228 " +
-    "L38 228 Q24 228 24 214 L24 96 Q34 78 58 70 Z");
+  const body = new Path2D(VEST_PATH);
   g.fillStyle = "#3f4a2c"; g.fill(body);
-  // kieszenie i pasy
-  g.fillStyle = "#56633b";
-  for (const [x, y] of [[42, 140], [124, 140]]) g.fillRect(x, y, 54, 56);
-  g.fillStyle = "#2c3420";
-  g.fillRect(24, 206, 172, 12);
-  g.strokeStyle = "#000"; g.lineWidth = 6;
-  for (const [x, y] of [[42, 140], [124, 140]]) g.strokeRect(x, y, 54, 56);
-  g.beginPath(); g.moveTo(110, 60); g.lineTo(110, 228); g.stroke();
+  g.save();
+  g.clip(body);
+  // plyty balistyczne (kieszenie) i pas na dole
+  g.fillStyle = "#56633b"; g.strokeStyle = "#000"; g.lineWidth = 3;
+  for (const [x, y, w, h] of [[142, 204, 30, 30], [180, 202, 28, 30]]) {
+    g.fillRect(x, y, w, h); g.strokeRect(x, y, w, h);
+    g.beginPath(); g.moveTo(x, y + 8); g.lineTo(x + w, y + 8); g.stroke(); // klapka kieszeni
+  }
+  g.fillStyle = "#2c3420"; g.fillRect(100, 234, 130, 14);
+  // zapiecie na srodku
+  g.lineWidth = 3;
+  g.beginPath(); g.moveTo(178, 192); g.lineTo(176, 246); g.stroke();
   // naszywka
-  g.fillStyle = "#e8e8e8"; g.fillRect(58, 96, 104, 30);
-  g.strokeRect(58, 96, 104, 30);
-  g.fillStyle = "#000"; g.font = "bold 22px Verdana, sans-serif";
-  g.textAlign = "center"; g.textBaseline = "middle";
-  g.fillText("ARMOR", 110, 112);
-  g.lineWidth = 9; g.stroke(body);
+  g.fillStyle = "#e8e8e8"; g.fillRect(150, 192, 22, 9); g.strokeRect(150, 192, 22, 9);
+  g.restore();
+  g.lineWidth = 5; g.strokeStyle = "#000"; g.stroke(body);
   return (vestCanvas = c);
+}
+
+// ikonka do zebrania: ta sama kamizelka wycieta z ukladu sprite'a, wysrodkowana
+function drawVestIcon(x, y, scale) {
+  const b = VEST_BOX;
+  ctx.save();
+  ctx.translate(x, y);
+  ctx.scale(scale, scale);
+  ctx.drawImage(vestImage(), b.x, b.y, b.w, b.h, -b.w / 2, -b.h / 2, b.w, b.h);
+  ctx.restore();
 }
 
 function label(text, x, y, size = 24, align = "left") {
@@ -327,13 +344,13 @@ function draw() {
     const bob = Math.sin(animTime * 4 + v.phase) * 6;
     ctx.save();
     ctx.shadowColor = "rgba(255,230,80,.9)"; ctx.shadowBlur = 18 + Math.sin(animTime * 8) * 8;
-    drawSprite(vestImage(), v.x, v.y + bob, 0.32);
+    drawVestIcon(v.x, v.y + bob, 0.75);
     ctx.restore();
   }
   drawSprite(frame ? img.szerszen3 : img.szerszen4, hornet.x, hornet.y, hornet.scale);
   // w ostatnich 2 s kamizelka miga, zeby bylo widac, ze zaraz zniknie
   if (armorTime > 0 && (armorTime > 2 || Math.floor(armorTime * 8) % 2 === 0)) {
-    drawSprite(vestImage(), hornet.x + 2, hornet.y + 6, 0.24);
+    drawSprite(vestImage(), hornet.x, hornet.y, hornet.scale);
   }
 
   label("Your time: " + Math.ceil(timer), 16, 12);

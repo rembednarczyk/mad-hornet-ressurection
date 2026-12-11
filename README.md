@@ -35,7 +35,7 @@ Potem otwórz http://localhost:8000.
 
 - Tekstury wyciągnięte z binarnych plików `.tex` Godota 2 (w środku był WebP) i zapisane jako PNG/JPG w `assets/`.
 - Logika z `scripts/*.gd` przeniesiona 1:1 do `game.js`: prędkości, przyspieszenie gry, częstotliwość pojawiania się wrogów, pozycje, skale i kształty kolizji ze scen `.tscn`.
-- Nowość: kamizelka kuloodporna (opis wyżej). Grafika rysowana w kodzie, w stylu reszty gry.
+- Nowość: kamizelka kuloodporna (opis wyżej). Grafika rysowana w kodzie, w stylu reszty gry i dopasowana do torsu szerszenia.
 - Drobne poprawki względem oryginału: wynik widoczny na ekranie końca gry, pauza zamiast zamykania gry pod Esc, sterowanie dotykiem, skalowanie do rozmiaru okna, auta znikają dopiero poza ekranem.
 
 Licencja: MIT, jak w oryginale (`LICENSE.original`, © 2017 Primaveraa).
