@@ -269,11 +269,13 @@ function gameOverImage() {
 // Wspolrzedne sa w ukladzie sprite'a szerszenia (385x400), wiec kamizelka
 // rysowana z ta sama transformacja co szerszen lezy dokladnie na jego torsie.
 const VEST_PATH =
-  "M116 160 Q128 153 146 166 Q160 186 178 192 Q196 186 204 174 Q216 172 224 180 " + // ramiona i dekolt w serek
-  "Q228 194 214 206 Q206 220 208 236 " +                                            // prawa pacha i bok
-  "Q170 246 130 242 " +                                                              // dol nad odwlokiem
-  "Q132 218 140 200 Q126 186 116 172 Z";                                             // lewy bok i pacha
-const VEST_BOX = { x: 108, y: 146, w: 126, h: 106 }; // obszar kamizelki w sprite (do ikonki)
+  "M104 156 Q118 145 146 148 " +                                  // lewy bark (na wierzchu ramienia)
+  "Q160 158 172 168 Q182 178 190 182 Q200 178 208 180 " +         // dekolt wzdluz linii podbrodka
+  "Q216 182 214 188 Q206 192 201 198 " +                          // prawy bark i pacha
+  "Q198 212 202 224 " +                                           // prawy bok
+  "Q192 236 166 236 Q142 236 130 230 " +                          // dol na pasie, nad odwlokiem
+  "Q128 212 131 198 Q116 186 108 172 Q104 164 104 156 Z";         // lewy bok, pacha, wyciecie na reke
+const VEST_BOX = { x: 98, y: 142, w: 122, h: 100 }; // obszar kamizelki w sprite (do ikonki)
 let vestCanvas = null;
 function vestImage() {
   if (vestCanvas) return vestCanvas;
@@ -287,16 +289,16 @@ function vestImage() {
   g.clip(body);
   // plyty balistyczne (kieszenie) i pas na dole
   g.fillStyle = "#56633b"; g.strokeStyle = "#000"; g.lineWidth = 3;
-  for (const [x, y, w, h] of [[142, 204, 30, 30], [180, 202, 28, 30]]) {
+  for (const [x, y, w, h] of [[140, 202, 26, 24], [176, 200, 22, 24]]) {
     g.fillRect(x, y, w, h); g.strokeRect(x, y, w, h);
-    g.beginPath(); g.moveTo(x, y + 8); g.lineTo(x + w, y + 8); g.stroke(); // klapka kieszeni
+    g.beginPath(); g.moveTo(x, y + 7); g.lineTo(x + w, y + 7); g.stroke(); // klapka kieszeni
   }
-  g.fillStyle = "#2c3420"; g.fillRect(100, 234, 130, 14);
-  // zapiecie na srodku
-  g.lineWidth = 3;
-  g.beginPath(); g.moveTo(178, 192); g.lineTo(176, 246); g.stroke();
+  g.fillStyle = "#2c3420"; g.fillRect(100, 228, 130, 12);
+  // szew na barku i zapiecie na srodku
+  g.beginPath(); g.moveTo(112, 176); g.quadraticCurveTo(126, 160, 150, 154); g.stroke();
+  g.beginPath(); g.moveTo(189, 184); g.quadraticCurveTo(170, 210, 172, 238); g.stroke();
   // naszywka
-  g.fillStyle = "#e8e8e8"; g.fillRect(150, 192, 22, 9); g.strokeRect(150, 192, 22, 9);
+  g.fillStyle = "#e8e8e8"; g.fillRect(142, 186, 22, 9); g.strokeRect(142, 186, 22, 9);
   g.restore();
   g.lineWidth = 5; g.strokeStyle = "#000"; g.stroke(body);
   return (vestCanvas = c);
