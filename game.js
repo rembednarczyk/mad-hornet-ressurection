@@ -1,0 +1,325 @@
+// Mad Hornet: port gry "Szerszen" (Godot 2, 2017) do przegladarki.
+// Logika, pozycje, skale i ksztalty kolizji przeniesione 1:1 ze scen .tscn i skryptow .gd.
+"use strict";
+
+const W = 1024, H = 600;          // domyslne okno Godot 2
+const STEP = 1 / 60;              // _fixed_process w Godot 2 = 60 Hz
+const GAME_ACCELERATION = 0.1;
+const SEICENTOS_TIMEOUT = 3;
+const SPREYS_TIMEOUT = 2;
+const ANIM_FPS = 5;               // SpriteFrames speed = 5
+const STICK_TRESHOLD = 0.1;
+
+const canvas = document.getElementById("game");
+const ctx = canvas.getContext("2d");
+
+// ---------- assety ----------
+const IMG_NAMES = ["widok2.jpg", "szerszen4.png", "szerszen3.png", "seicento_male.png",
+  "seicento_duze.png", "dezodorant.png", "psikpsik.png", "gameover.png"];
+const img = {};
+function loadAssets() {
+  return Promise.all(IMG_NAMES.map(n => new Promise((ok, fail) => {
+    const i = new Image();
+    i.onload = () => { img[n.split(".")[0]] = i; ok(); };
+    i.onerror = () => fail(new Error("Nie mozna wczytac assets/" + n));
+    i.src = "assets/" + n;
+  })));
+}
+
+// ---------- geometria (ksztalty kolizji z .tscn) ----------
+const SEICENTO_SHAPES = [
+  [[-126.148, -239.888], [329.852, -239.888], [383.852, -129.888], [397.852, 98.1125], [-524.148, 102.112], [-306.148, -111.888]],
+  [[-484.148, -59.8875], [-306.148, -111.888], [-524.148, 102.112], [-530.148, -21.8875]],
+];
+const GAS_SHAPE = [[157.748, -3.75198], [-32.252, 142.248], [-162.252, 64.248], [-146.252, -71.752], [-52.252, -145.752]];
+const SPRAY_SHAPE = [[-30, -100], [30, -100], [30, 100], [-30, 100]];
+const HORNET_RADIUS = 150;
+
+function transform(points, x, y, scale, rot) {
+  const c = Math.cos(rot), s = Math.sin(rot);
+  return points.map(([px, py]) => {
+    px *= scale; py *= scale;
+    return [x + px * c - py * s, y + px * s + py * c];
+  });
+}
+
+// kolo vs wielokat wypukly (SAT)
+function circleHitsPoly(cx, cy, r, poly) {
+  let pos = 0, neg = 0;
+  for (let i = 0; i < poly.length; i++) {
+    const [ax, ay] = poly[i], [bx, by] = poly[(i + 1) % poly.length];
+    const ex = bx - ax, ey = by - ay;
+    const t = Math.max(0, Math.min(1, ((cx - ax) * ex + (cy - ay) * ey) / (ex * ex + ey * ey)));
+    const dx = cx - (ax + ex * t), dy = cy - (ay + ey * t);
+    if (dx * dx + dy * dy <= r * r) return true;
+    // znak iloczynu wektorowego: srodek kola wewnatrz, gdy jest po tej samej stronie kazdej krawedzi
+    const cross = ex * (cy - ay) - ey * (cx - ax);
+    if (cross > 0) pos++; else neg++;
+  }
+  return pos === 0 || neg === 0;
+}
+
+// ---------- wejscie ----------
+const keys = new Set();
+addEventListener("keydown", e => {
+  keys.add(e.code);
+  if (["Space", "KeyW", "KeyA", "KeyS", "KeyD", "ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight"].includes(e.code)) e.preventDefault();
+  if (e.code === "Escape") togglePause();
+  if (e.code === "Space" && state === "over" && !e.repeat) restartRequested = true;
+  if (e.code === "KeyF") toggleFullscreen();
+});
+addEventListener("keyup", e => keys.delete(e.code));
+addEventListener("blur", () => { keys.clear(); if (state === "play") paused = true; });
+
+function toggleFullscreen() {
+  if (document.fullscreenElement) document.exitFullscreen();
+  else document.documentElement.requestFullscreen?.().catch(() => {});
+}
+
+// dotyk: wirtualna galka (przeciagnij palcem), drugi palec = turbo, tap na ekranie konca = restart
+const touch = { id: null, sx: 0, sy: 0, x: 0, y: 0, count: 0 };
+function toGame(t) {
+  const r = canvas.getBoundingClientRect();
+  return [(t.clientX - r.left) * W / r.width, (t.clientY - r.top) * H / r.height];
+}
+canvas.addEventListener("touchstart", e => {
+  e.preventDefault();
+  touch.count = e.touches.length;
+  if (state === "over") { restartRequested = true; return; }
+  if (paused) { paused = false; return; }
+  if (touch.id === null) {
+    const t = e.changedTouches[0];
+    touch.id = t.identifier;
+    [touch.sx, touch.sy] = toGame(t);
+    [touch.x, touch.y] = [touch.sx, touch.sy];
+  }
+}, { passive: false });
+canvas.addEventListener("touchmove", e => {
+  e.preventDefault();
+  for (const t of e.changedTouches) if (t.identifier === touch.id) [touch.x, touch.y] = toGame(t);
+}, { passive: false });
+function touchEnd(e) {
+  e.preventDefault();
+  touch.count = e.touches.length;
+  for (const t of e.changedTouches) if (t.identifier === touch.id) touch.id = null;
+}
+canvas.addEventListener("touchend", touchEnd, { passive: false });
+canvas.addEventListener("touchcancel", touchEnd, { passive: false });
+canvas.addEventListener("mousedown", () => {
+  if (state === "over") restartRequested = true;
+  else if (paused) paused = false;
+});
+
+function gamepad() {
+  const pads = navigator.getGamepads ? navigator.getGamepads() : [];
+  for (const p of pads) if (p && p.connected) return p;
+  return null;
+}
+const pressed = (p, i) => !!(p && p.buttons[i] && p.buttons[i].pressed);
+// standardowe mapowanie: 0 = krzyzyk/A, 1 = kolko/B, 2 = kwadrat/X
+
+// ---------- stan gry ----------
+let state = "play";
+let paused = false;
+let restartRequested = false;
+let gameSpeed, seicentosTimer, spreyTimer, timer, animTime, finalTime;
+let hornet, seicentos, sprays, gases;
+let prevPadCircle = false;
+
+function newGame() {
+  gameSpeed = 1; seicentosTimer = 0; spreyTimer = 0; timer = 0; animTime = 0;
+  hornet = { x: 308, y: 280, scale: 0.3, velocity: 100 };
+  seicentos = []; sprays = []; gases = [];
+  state = "play"; paused = false; restartRequested = false;
+}
+
+function togglePause() { if (state === "play") paused = !paused; }
+
+function update(dt) {
+  const pad = gamepad();
+  const circle = pressed(pad, 1);
+  if (circle && !prevPadCircle) togglePause();
+  prevPadCircle = circle;
+
+  if (state === "over") {
+    if (pressed(pad, 0) || restartRequested) newGame();
+    return;
+  }
+  if (paused) return;
+
+  // game.gd
+  gameSpeed += GAME_ACCELERATION * dt;
+  timer += dt;
+  animTime += dt;
+  hornet.velocity = gameSpeed * 450;
+
+  if (seicentosTimer <= 0) {
+    seicentosTimer = SEICENTOS_TIMEOUT;
+    seicentos.push({ x: 1214, y: 504 + (Math.random() - 0.5) * 200, scale: 0.3, velocity: gameSpeed * 300 });
+  } else seicentosTimer -= gameSpeed * dt;
+
+  if (spreyTimer <= 0) {
+    spreyTimer = SPREYS_TIMEOUT;
+    sprays.push({
+      x: 1154, y: 170 + (Math.random() - 0.5) * 300, scale: 0.5,
+      rot: (Math.random() - 0.5) * 60 * Math.PI / 180,
+      velocity: gameSpeed * 350, timer: 1 / gameSpeed, canShoot: true,
+    });
+  } else spreyTimer -= gameSpeed * dt;
+
+  // hornet.gd
+  let dx = 0, dy = 0, speed = hornet.velocity * dt;
+  if (keys.has("KeyW") || keys.has("ArrowUp")) dy = -1;
+  if (keys.has("KeyS") || keys.has("ArrowDown")) dy = 1;
+  if (keys.has("KeyA") || keys.has("ArrowLeft")) dx = -1;
+  if (keys.has("KeyD") || keys.has("ArrowRight")) dx = 1;
+  if (keys.has("Space") || keys.has("ShiftLeft")) speed *= 2;
+  if (pad) {
+    const ax = pad.axes[0] || 0, ay = pad.axes[1] || 0;
+    if (Math.hypot(ax, ay) >= STICK_TRESHOLD) { dx = ax; dy = ay; }
+    if (pressed(pad, 2)) speed *= 2;
+  }
+  if (touch.id !== null) {
+    const tx = touch.x - touch.sx, ty = touch.y - touch.sy, len = Math.hypot(tx, ty);
+    if (len > 12) { const k = Math.min(1, len / 80); dx = tx / len * k; dy = ty / len * k; }
+    if (touch.count >= 2) speed *= 2;
+  }
+  hornet.x += dx * speed;
+  hornet.y += dy * speed;
+  // niewidzialne sciany "bounds" z game.tscn
+  const r = HORNET_RADIUS * hornet.scale;
+  hornet.x = Math.max(-2 + r, Math.min(1028 - r, hornet.x));
+  hornet.y = Math.max(-4 + r, Math.min(602 - r, hornet.y));
+
+  // seicento.gd / spray.gd / gas.gd
+  for (const s of seicentos) s.x -= s.velocity * dt;
+  for (const g of gases) g.x -= g.velocity * dt;
+  for (const s of sprays) {
+    s.x -= s.velocity * dt;
+    if (s.timer <= 0 && s.canShoot) {
+      s.canShoot = false;
+      gases.push({ x: s.x - 19, y: s.y - 50, scale: 0.3, velocity: s.velocity * 2 });
+    } else s.timer -= dt;
+  }
+  // oryginal usuwal obiekty przy x < -100, co dawalo widoczne "znikanie"; tu znikaja dopiero za ekranem
+  seicentos = seicentos.filter(s => s.x > -200);
+  sprays = sprays.filter(s => s.x > -100);
+  gases = gases.filter(g => g.x > -100);
+
+  // kolizje: dotkniecie czegokolwiek poza scianami = koniec gry
+  const hit = poly => circleHitsPoly(hornet.x, hornet.y, r, poly);
+  const dead =
+    seicentos.some(s => SEICENTO_SHAPES.some(sh => hit(transform(sh, s.x, s.y, s.scale, 0)))) ||
+    sprays.some(s => hit(transform(SPRAY_SHAPE, s.x, s.y, s.scale, s.rot))) ||
+    gases.some(g => hit(transform(GAS_SHAPE, g.x, g.y, g.scale, 0)));
+  if (dead) {
+    state = "over";
+    finalTime = Math.ceil(timer);
+  }
+}
+
+// ---------- rysowanie ----------
+function drawSprite(image, x, y, sx, sy = sx, rot = 0) {
+  ctx.save();
+  ctx.translate(x, y);
+  if (rot) ctx.rotate(rot);
+  ctx.scale(sx, sy);
+  ctx.drawImage(image, -image.width / 2, -image.height / 2);
+  ctx.restore();
+}
+
+let blackGameOver = null;
+function gameOverImage() {
+  // modulate = Color(0,0,0,1): napis GAME OVER na czarno
+  if (!blackGameOver) {
+    const src = img.gameover, c = document.createElement("canvas");
+    c.width = src.width; c.height = src.height;
+    const g = c.getContext("2d");
+    g.drawImage(src, 0, 0);
+    g.globalCompositeOperation = "source-in";
+    g.fillStyle = "#000";
+    g.fillRect(0, 0, c.width, c.height);
+    blackGameOver = c;
+  }
+  return blackGameOver;
+}
+
+function label(text, x, y, size = 24, align = "left") {
+  ctx.font = `${size}px Verdana, Geneva, sans-serif`;
+  ctx.textAlign = align;
+  ctx.textBaseline = "top";
+  ctx.fillStyle = "#000";
+  ctx.fillText(text, x, y);
+}
+
+function draw() {
+  ctx.setTransform(canvas.width / W, 0, 0, canvas.height / H, 0, 0);
+
+  if (state === "over") {
+    // GameOver.tscn: tlo widok2 przesuniete i przeskalowane, napis nad srodkiem
+    const bg = img.widok2;
+    ctx.drawImage(bg, 516.748 - 1029.9 / 2, 292.396 - 626.2 / 2, 1029.9, 626.2);
+    drawSprite(gameOverImage(), 506.67, 243.42, 5 * 0.255456, 5 * 0.276081);
+    ctx.fillStyle = "rgba(255,255,255,.7)";
+    ctx.fillRect(0, 455, W, 100);
+    label("Your time: " + finalTime, W / 2, 465, 36, "center");
+    label(matchMedia("(pointer: coarse)").matches ? "Dotknij, aby zagrać ponownie" : "Spacja / krzyżyk na padzie: jeszcze raz", W / 2, 517, 22, "center");
+    return;
+  }
+
+  ctx.drawImage(img.widok2, 0, 0, W, H);
+  const frame = Math.floor(animTime * ANIM_FPS) % 2;
+  for (const s of seicentos) drawSprite(frame ? img.seicento_duze : img.seicento_male, s.x, s.y, s.scale);
+  for (const s of sprays) drawSprite(img.dezodorant, s.x, s.y, s.scale, s.scale, s.rot);
+  for (const g of gases) drawSprite(img.psikpsik, g.x, g.y, g.scale);
+  drawSprite(frame ? img.szerszen3 : img.szerszen4, hornet.x, hornet.y, hornet.scale);
+
+  label("Your time: " + Math.ceil(timer), 16, 12);
+
+  if (touch.id !== null) {
+    ctx.strokeStyle = "rgba(0,0,0,.35)"; ctx.lineWidth = 3;
+    ctx.beginPath(); ctx.arc(touch.sx, touch.sy, 80, 0, Math.PI * 2); ctx.stroke();
+    ctx.fillStyle = "rgba(0,0,0,.25)";
+    const tx = touch.x - touch.sx, ty = touch.y - touch.sy, len = Math.hypot(tx, ty), k = len > 80 ? 80 / len : 1;
+    ctx.beginPath(); ctx.arc(touch.sx + tx * k, touch.sy + ty * k, 30, 0, Math.PI * 2); ctx.fill();
+  }
+
+  if (paused) {
+    ctx.fillStyle = "rgba(255,255,255,.6)";
+    ctx.fillRect(0, 0, W, H);
+    label("PAUZA", W / 2, 240, 64, "center");
+    label("Esc / kółko na padzie / klik, aby wrócić", W / 2, 330, 22, "center");
+  }
+}
+
+// ---------- skalowanie i petla ----------
+function resize() {
+  const scale = Math.min(innerWidth / W, innerHeight / H);
+  const cssW = Math.floor(W * scale), cssH = Math.floor(H * scale);
+  canvas.style.width = cssW + "px";
+  canvas.style.height = cssH + "px";
+  const dpr = Math.min(devicePixelRatio || 1, 2);
+  canvas.width = Math.round(cssW * dpr);
+  canvas.height = Math.round(cssH * dpr);
+  ctx.imageSmoothingQuality = "high";
+}
+addEventListener("resize", resize);
+
+let last = 0, acc = 0;
+function loop(t) {
+  acc += Math.min(0.25, (t - last) / 1000 || 0);
+  last = t;
+  while (acc >= STEP) { update(STEP); acc -= STEP; }
+  draw();
+  requestAnimationFrame(loop);
+}
+
+resize();
+loadAssets().then(() => {
+  document.getElementById("loading").remove();
+  newGame();
+  requestAnimationFrame(t => { last = t; loop(t); });
+}).catch(err => {
+  document.getElementById("loading").textContent = err.message +
+    " (jesli otwierasz plik bezposrednio, uruchom lokalny serwer: python3 -m http.server)";
+});
