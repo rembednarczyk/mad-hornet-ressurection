@@ -5,7 +5,7 @@ Oryginał nie uruchamia się w obecnym Godocie, więc gra została przeniesiona 
 
 Jesteś szerszeniem. Unikaj rozpędzonych seicento i dezodorantów, które psikają w Ciebie gazem. Gra cały czas przyspiesza. Liczy się czas przetrwania.
 
-**Kamizelka kuloodporna:** co 12 do 20 sekund przelatuje świecąca kamizelka. Złap ją, a przez 10 sekund dezodoranty i ich gaz nie robią Ci krzywdy (seicento dalej zabija). Pasek w lewym górnym rogu pokazuje, ile czasu zostało, a w ostatnich 2 sekundach kamizelka miga. Kolejna zebrana kamizelka odnawia czas do 10 sekund.
+**Kamizelka kuloodporna:** po 3 do 5 sekundach gry przelatuje pierwsza świecąca kamizelka, a potem kolejne co 10 do 15 sekund. Złap ją, a przez 10 sekund dezodoranty i ich gaz nie robią Ci krzywdy (seicento dalej zabija). Pasek w lewym górnym rogu pokazuje, ile czasu zostało, a w ostatnich 2 sekundach kamizelka miga. Kolejna zebrana kamizelka odnawia czas do 10 sekund.
 
 ## Jak uruchomić
 

@@ -11,7 +11,8 @@ const ANIM_FPS = 5;               // SpriteFrames speed = 5
 const STICK_TRESHOLD = 0.1;
 // kamizelka kuloodporna (nowosc wzgledem oryginalu)
 const VEST_DURATION = 10;          // sekundy odpornosci na dezodorant i gaz
-const VEST_SPAWN_MIN = 12, VEST_SPAWN_MAX = 20; // co ile sekund pojawia sie kamizelka
+const VEST_FIRST_MIN = 3, VEST_FIRST_MAX = 5;   // pierwsza kamizelka: po 3-5 s gry
+const VEST_SPAWN_MIN = 10, VEST_SPAWN_MAX = 15; // kolejne: co 10-15 s
 const VEST_PICKUP_RADIUS = 34;
 
 const canvas = document.getElementById("game");
@@ -134,7 +135,7 @@ function newGame() {
   gameSpeed = 1; seicentosTimer = 0; spreyTimer = 0; timer = 0; animTime = 0;
   hornet = { x: 308, y: 280, scale: 0.3, velocity: 100 };
   seicentos = []; sprays = []; gases = []; vests = [];
-  vestTimer = randomVestDelay(); armorTime = 0;
+  vestTimer = VEST_FIRST_MIN + Math.random() * (VEST_FIRST_MAX - VEST_FIRST_MIN); armorTime = 0;
   state = "play"; paused = false; restartRequested = false;
 }
 
